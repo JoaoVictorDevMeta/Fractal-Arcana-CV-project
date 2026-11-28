@@ -117,6 +117,8 @@ Cada jogador começa com **100 de vida** e **100 de mana** (regeneração de 8 p
 | `R` | Reiniciar partida |
 | `Espaço` | Pausar |
 | `ESC` | Sair (salva o combate em andamento) |
+| `M` | Voltar ao menu |
+| `1`–`5` / `6`–`0` | Lança feitiços do Jogador 1 / Jogador 2 sem a varinha (testes) |
 
 ### Recordes
 
@@ -125,7 +127,6 @@ Depois do K.O., o jogo pede um **registro de 3 letras maiúsculas** (como nos fl
 Todos os combates ficam em `config/placares.txt`. A tela inicial mostra a tabela **RECORDES** com os 5 últimos combates, do maior para o menor placar: registro, data e hora, jogadores, pontos e `K.O.` ao lado de quem perdeu.
 
 Pontuação: 10 por ponto de dano, +150 por especial que acerta, +50 por bloqueio, +100 por perfurar escudo e, no K.O., +1000 com bônus de tempo e **bônus de vida** do vencedor (25 por ponto de vida restante; +500 extra com a vida cheia).
-| `1`–`5` / `6`–`0` | Lança feitiços do Jogador 1 / Jogador 2 sem a varinha (testes) |
 
 ## Estrutura do projeto
 
@@ -145,7 +146,440 @@ duelo-magos/
 └── tests/             # testes unitários e dataset de gestos
 ```
 
+## Diagrama de classes
 
+O código está dividido em três visões. Legenda das setas:
+
+- `*--` (losango cheio): composição, o objeto é dono do outro.
+- `o--`: agregação, guarda uma cópia ou uma lista.
+- `..>` (tracejada): usa ou produz.
+- `<<módulo>>`: arquivo com funções livres (sem classe).
+
+### 1. Arquitetura: do loop principal à câmera
+
+`App` é dono de tudo e roda o loop: lê a câmera, rastreia as varinhas (`SplitScreen`), transforma traços em formas (`ShapeClassifier`) e decide se mostra o menu (`MenuUI`) ou o duelo (`DuelScreen` + `Match`).
+
+```mermaid
+classDiagram
+    direction LR
+
+    class AppOptions {
+        +int camera
+        +string scoreFile
+    }
+    class App {
+        -bool inDuel_
+        -bool paused_
+        -bool debug_
+        -bool matchRecorded_
+        +init() bool
+        +run() int
+        -step_() bool
+        -handleStrokes_()
+        -updateDuel_(dt)
+        -present_()
+        -handleKey_(key) bool
+        -onKnockout_()
+        -finishMatch_()
+        -savePending_(id)
+    }
+    class FrameTimer {
+        +tick() double
+        +now() double
+    }
+    class Camera {
+        +open(index, w, h, fps) bool
+        +read(out) bool
+        +close()
+    }
+    class SplitScreen {
+        +update(frame, t)
+        +draw(frame)
+        +combinedMask() Mat
+        +player(i) PlayerView
+        +zone(i) Rect
+    }
+    class PlayerView {
+        +Detection det
+        +Tracked trk
+    }
+    class WandDetector {
+        +HsvRange range
+        +double minArea
+        +detect(bgr, maskOut) Detection
+    }
+    class HsvRange {
+        +int hLo, hHi
+        +int sLo, sHi
+        +int vLo, vHi
+    }
+    class WandKalman {
+        +int maxLost
+        +update(d, t) Tracked
+        +reset()
+    }
+    class AirPen {
+        +Mat canvas
+        +update(d)
+        +hasFinishedStroke() bool
+        +getStroke() vector~Point2f~
+        +resetStroke()
+    }
+    class StrokeAssistant {
+        +smoothStroke(raw, passes)
+        +totalLength(pts) float
+    }
+    class Detection {
+        +bool found
+        +Point2f center
+        +double area
+    }
+    class Tracked {
+        +bool valid
+        +bool detected
+        +Point2f pos
+        +Point2f vel
+    }
+    class ShapeClassifier {
+        +classify(points) ShapeResult
+    }
+    class FeatureExtractor {
+        +extract(pts) ShapeFeatures
+        +equiDistPts(pts, n)$
+        +normalize(pts)$
+    }
+    class ShapeResult {
+        +Shape shape
+        +float confidence
+        +string resultText
+    }
+    class MenuUI {
+        -GameScreen screen_
+        -int chosen_
+        +loadCharacters(dir) bool
+        +update(size, p1, p2, dt)
+        +draw(frame)
+        +onMouseClick(x, y, size)
+        +setScreen(s)
+        +setScoreboard(rows)
+        +characterId(idx) string
+        +characterPortrait(idx) Mat
+    }
+    class CharacterDef {
+        +string id
+        +string name
+        +string playerImage
+        +Mat portrait
+        +Rect cardRect
+    }
+    class DuelScreen {
+        +begin(menu, match, assets)
+        +onGesture(p, result, match)
+        +tick(dt)
+        +render(display, frame, game, match, assets, debug, glow)
+        +side(p) CombatSide
+    }
+    class CombatSide {
+        +string name
+        +Mat portrait
+        +SpecialKind special
+    }
+    class Match {
+        +update(dt)
+        +cast(player, shape) bool
+        +reset()
+        +score(p) int
+        +winner() int
+    }
+    class Assets {
+        +vector~Mat~ wizard
+        +vector~Mat~ specialFrames
+        +BarSkin healthBar
+        +BarSkin manaBar
+        +load(dir, p1File, p2File, p1Id, p2Id) bool
+    }
+    class BarSkin {
+        +Mat frame
+        +Mat fill
+        +Rect slot
+    }
+    class ScoreStore {
+        -string path_
+        +load() bool
+        +append(rec) bool
+        +recentBest(n) vector~ScoreRecord~
+        +nextId() string
+        +nowString()$ string
+        +cleanId(id)$ string
+    }
+    class ScoreRecord {
+        +string id
+        +string when
+        +string name
+        +int score
+        +int winner
+        +best() int
+    }
+    class InitialsEntry {
+        +start(suggestion)
+        +handleKey(key, confirmed) bool
+        +id() string
+        +markSaved(id)
+        +draw(img, time)
+    }
+
+    App ..> AppOptions
+    App *-- Camera
+    App *-- SplitScreen
+    App *-- MenuUI
+    App *-- ShapeClassifier
+    App *-- Match
+    App *-- Assets
+    App *-- DuelScreen
+    App *-- ScoreStore
+    App *-- InitialsEntry
+    App *-- FrameTimer
+    App o-- ScoreRecord : combate pendente
+
+    SplitScreen "1" *-- "2" WandDetector
+    SplitScreen "1" *-- "2" WandKalman
+    SplitScreen "1" *-- "2" AirPen
+    SplitScreen "1" *-- "2" PlayerView
+    PlayerView *-- Detection
+    PlayerView *-- Tracked
+    WandDetector *-- HsvRange
+    WandDetector ..> Detection : produz
+    WandKalman ..> Tracked : produz
+    AirPen *-- StrokeAssistant
+    AirPen ..> Detection : usa
+
+    ShapeClassifier *-- FeatureExtractor
+    ShapeClassifier ..> ShapeResult : produz
+
+    MenuUI "1" *-- "6" CharacterDef
+    MenuUI o-- ScoreRecord : tabela de recordes
+    MenuUI ..> Tracked : varinhas no menu
+
+    DuelScreen "1" *-- "2" CombatSide
+    DuelScreen ..> Match
+    DuelScreen ..> Assets
+    DuelScreen ..> SplitScreen
+    DuelScreen ..> ShapeResult
+
+    ScoreStore "1" *-- "*" ScoreRecord
+    InitialsEntry ..> ScoreStore : cleanId
+    Assets "1" *-- "2" BarSkin
+```
+
+### 2. Regras do combate (`game/`)
+
+`Match` é a fonte da verdade da luta: vida, mana, recarga, projéteis em voo, especiais, textos de combate e pontuação. Feitiços comuns vêm da tabela `spellTable()` e os especiais de cada personagem, de `specialDef()`.
+
+```mermaid
+classDiagram
+    direction LR
+
+    class Match {
+        -float time_
+        -MatchState state_
+        -int score_
+        +update(dt)
+        +cast(player, shape) bool
+        +reset()
+        +setSpecial(p, kind)
+        +anim(p) FighterAnim
+        +projectiles() vector~Projectile~
+        +combatTexts() vector~CombatText~
+        +score(p) int
+        +winner() int
+        +inIntro() bool
+        -hit_(projectile)
+        -koBonus_(winner)
+    }
+    class Player {
+        +float health
+        +float mana
+        +float cooldown
+        +int shieldBlocks
+        +float hitAnim
+        +float castAnim
+        +float koTime
+        +SpecialKind special
+    }
+    class Projectile {
+        +int owner
+        +SpellType type
+        +float damage
+        +float travelTime
+        +float t
+        +SpecialKind special
+    }
+    class CombatText {
+        +int player
+        +CombatTextKind kind
+        +string text
+        +float age
+    }
+    class FighterAnim {
+        +float hitT
+        +float castT
+        +float koT
+        +float victoryT
+        +SpellType castType
+        +SpecialKind special
+    }
+    class SpellDef {
+        +string name
+        +SpellType type
+        +float manaCost
+        +float damage
+        +float travelTime
+    }
+    class SpecialDef {
+        +string name
+        +string effect
+        +float damage
+        +int shots
+        +bool pierceShield
+        +float drainMana
+        +float healSelf
+        +float refundMana
+    }
+    class Shape {
+        <<enumeration>>
+        Linha
+        Raio
+        Circulo
+        Triangulo
+        Estrela
+        Nenhum
+    }
+    class SpellType {
+        <<enumeration>>
+        AtaqueFraco
+        AtaqueMedio
+        AtaqueForte
+        Escudo
+        AtaqueEspecial
+    }
+    class SpecialKind {
+        <<enumeration>>
+        ChuvaDeCodigo
+        OlhoQueTudoVe
+        CargaDoGeneral
+        SobrecargaSistema
+        FuriaDaFloresta
+        SingularidadeMana
+    }
+    class MatchState {
+        <<enumeration>>
+        Running
+        Player0Won
+        Player1Won
+    }
+
+    Match "1" *-- "2" Player
+    Match "1" *-- "*" Projectile
+    Match "1" *-- "*" CombatText
+    Match ..> FighterAnim : anim(p)
+    Match --> MatchState
+    Match ..> SpellDef : spellFor(shape)
+    Match ..> SpecialDef : specialDef(kind)
+    SpellDef --> SpellType
+    SpellDef ..> Shape : uma por forma
+    SpecialDef ..> SpecialKind : uma por personagem
+    Player --> SpecialKind
+    Projectile --> SpellType
+    Projectile --> SpecialKind
+```
+
+### 3. Desenho (`render/`)
+
+O desenho é feito por módulos de funções livres que só leem o estado (`Match`, `Assets`) e pintam numa `cv::Mat`.
+
+```mermaid
+classDiagram
+    direction TB
+
+    class DuelScreen
+    class MenuUI
+    class InitialsEntry
+
+    class hud {
+        <<módulo>>
+        +drawGame(view, match, assets, glow)
+        +drawStatBar(dst, assets, kind, side, v01, rect, label)
+        +arenaProjectileX(pr, width) int
+    }
+    class combat_ui {
+        <<módulo>>
+        +drawCombatHud(hud, match, assets, side)
+        +drawCameraFrame(display, rect, p, side, match, status, ok, age)
+    }
+    class fighter_anim {
+        <<módulo>>
+        +drawFighter(view, spr, side, feet, anim, style, time, afterimages) Point
+        +superDarken(anim) float
+        +drawKOBanner(view, koT)
+        +moveStyleFor(id) MoveStyle
+    }
+    class special_fx {
+        <<módulo>>
+        +drawSuperCutIn(img, side, t, portrait, name, kind)
+        +drawSpecialProjectile(view, kind, c, dir, time, H)
+        +drawMaxwellTiger(view, frames, dir, t, xFrom, xTo, H, time)
+        +drawNeriCross(view, frames, dir, t, xFrom, xTo, H, time)
+        +drawIntegralWave(view, xFrom, xTo, front, H, time)
+        +drawScreenBug(img, cx, time, seed)
+    }
+    class sprites {
+        <<módulo>>
+        +loadSprite(path, height) Mat
+        +drawSprite(dst, spr, center)
+        +coverCrop(src, size, focusY) Mat
+        +cropToAlpha(src) Mat
+    }
+    class ui_widgets {
+        <<módulo>>
+        +panel(img, rect, accent)
+        +wrapText(text, font, scale, thick, maxW)
+        +drawShapeIcon(img, shape, box, col)
+        +drawStar(img, c, r, col)
+        +pausedOverlay(img)
+    }
+    class pixel_fx {
+        <<módulo>>
+        +pix(v, x, y, px, col)
+        +pixelText(v, s, tl, px, col)
+        +outlinedText(img, s, org, font, scale, fg, thick)
+    }
+    class MoveStyle {
+        <<enumeration>>
+        Padrao
+        Derzu
+        Neri
+        Menegueti
+        Venegas
+        Baltar
+        Subramana
+    }
+
+    DuelScreen ..> combat_ui
+    DuelScreen ..> hud
+    DuelScreen ..> special_fx : cut-in e bug do Derzu
+    hud ..> fighter_anim : magos animados
+    hud ..> special_fx : projeteis especiais
+    hud ..> sprites
+    fighter_anim --> MoveStyle
+    combat_ui ..> ui_widgets
+    MenuUI ..> ui_widgets
+    MenuUI ..> pixel_fx : tabela de recordes
+    InitialsEntry ..> pixel_fx
+    special_fx ..> pixel_fx
+    special_fx ..> sprites
+```
+
+> Fora dos diagramas: `ScoreManager`, `GameManager`, `Menu` (`game/`), `config.h`, `calibration.h` e `wand_tracker.h` estão vazios, e `gestureManager` (`gesture/`) não é usado. São esboços antigos que podem ser removidos ou implementados.
 
 ## Como o reconhecimento funciona
 
