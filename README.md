@@ -53,6 +53,7 @@ Os valores de dano, custo de mana e cooldown ficam em `config/config.yaml` e pod
 - Compilador com suporte a C++17 (GCC 9+, Clang 10+ ou MSVC 2019+)
 - CMake 3.16 ou superior
 - OpenCV 4.x (módulos `core`, `imgproc`, `highgui`, `videoio`, `video`, `imgcodecs`)
+- FFmpeg (`ffplay`) no `PATH` para reproduzir os efeitos de áudio OGG do menu
 
 **Hardware**
 

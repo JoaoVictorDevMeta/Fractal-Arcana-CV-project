@@ -52,15 +52,19 @@ namespace
         if (needed <= 0)
             return {};
 
-        std::wstring wide(static_cast<size_t>(needed - 1), L'\0');
-        MultiByteToWideChar(codePage, flags, path.c_str(), -1, &wide[0], needed);
+        std::wstring wide(static_cast<size_t>(needed), L'\0');
+        if (MultiByteToWideChar(codePage, flags, path.c_str(), -1, &wide[0], needed) <= 0)
+            return {};
+        wide.pop_back();
 
         const DWORD fullLen = GetFullPathNameW(wide.c_str(), 0, nullptr, nullptr);
         if (fullLen == 0)
             return wide;
-        std::wstring full(static_cast<size_t>(fullLen - 1), L'\0');
-        if (GetFullPathNameW(wide.c_str(), fullLen, &full[0], nullptr) == 0)
+        std::wstring full(static_cast<size_t>(fullLen), L'\0');
+        const DWORD written = GetFullPathNameW(wide.c_str(), fullLen, &full[0], nullptr);
+        if (written == 0 || written >= fullLen)
             return wide;
+        full.resize(written);
         return full;
     }
 #else
@@ -151,6 +155,85 @@ bool AudioPlayer::playLoop(const std::string &wavPath)
 
     playing_.store(true);
     worker_ = std::thread(&AudioPlayer::loopWorker_, this, wavPath);
+    return true;
+#endif
+}
+
+bool AudioPlayer::playOneShot(const std::string &audioPath) const
+{
+    if (!fileReadable(audioPath))
+    {
+        std::fprintf(stderr, "Aviso: nao foi possivel abrir o audio %s\n", audioPath.c_str());
+        return false;
+    }
+
+#ifdef _WIN32
+    const std::wstring widePath = toWidePath(audioPath);
+    if (widePath.empty())
+    {
+        std::fprintf(stderr, "Aviso: caminho de audio invalido: %s\n", audioPath.c_str());
+        return false;
+    }
+
+    std::wstring command = L"ffplay.exe -nodisp -autoexit -loglevel quiet -i \"";
+    for (wchar_t ch : widePath)
+    {
+        if (ch == L'"')
+            command += L'\\';
+        command += ch;
+    }
+    command += L'"';
+
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(nullptr, &command[0], nullptr, nullptr, FALSE, CREATE_NO_WINDOW,
+                        nullptr, nullptr, &startup, &process))
+    {
+        std::fprintf(stderr, "Aviso: ffplay nao esta disponivel para reproduzir %s\n", audioPath.c_str());
+        return false;
+    }
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return true;
+#else
+    const std::string ffplay = findInPath("ffplay");
+    if (ffplay.empty())
+    {
+        std::fprintf(stderr, "Aviso: ffplay nao esta no PATH; nao foi possivel reproduzir %s\n", audioPath.c_str());
+        return false;
+    }
+
+    const pid_t pid = fork();
+    if (pid < 0)
+    {
+        std::fprintf(stderr, "Aviso: falha ao iniciar a reproducao de %s\n", audioPath.c_str());
+        return false;
+    }
+    if (pid == 0)
+    {
+        const int devNull = open("/dev/null", O_RDWR);
+        if (devNull >= 0)
+        {
+            dup2(devNull, STDIN_FILENO);
+            dup2(devNull, STDOUT_FILENO);
+            dup2(devNull, STDERR_FILENO);
+            if (devNull > STDERR_FILENO)
+                close(devNull);
+        }
+        execl(ffplay.c_str(), ffplay.c_str(), "-nodisp", "-autoexit", "-loglevel", "quiet",
+              "-i", audioPath.c_str(), static_cast<char *>(nullptr));
+        _exit(127);
+    }
+
+    std::thread([pid]
+                {
+                    int status = 0;
+                    while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+                    {
+                    }
+                })
+        .detach();
     return true;
 #endif
 }

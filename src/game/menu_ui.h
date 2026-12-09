@@ -1,4 +1,5 @@
 #pragma once
+#include "core/audio_player.h"
 #include "game/score_store.h"
 #include "vision/wand_detector.h"
 #include "vision/wand_kalman.h"
@@ -144,10 +145,13 @@ private:
     cv::Mat btnGlow_[kBtnCount];
     int btnGlowPad_ = 0;
     float btnHover_[3] = {0.f, 0.f, 0.f};
+    bool menuButtonHovered_[3] = {false, false, false};
+    bool backButtonHovered_ = false;
     cv::Point mousePos_{-1, -1};
     cv::Rect2f btnInner_{0.08f, 0.15f, 0.84f, 0.70f};
     bool btnLoaded_ = false;
     bool btnImagesOk_ = false;
+    AudioPlayer soundEffects_;
 
     std::vector<CharacterDef> chars_;
     int chosen_[2] = {-1, -1};

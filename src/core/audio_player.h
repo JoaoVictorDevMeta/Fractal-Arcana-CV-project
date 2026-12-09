@@ -24,6 +24,9 @@ public:
     // Retorna false se o arquivo nao existir ou o sistema nao puder reproduzir.
     bool playLoop(const std::string &wavPath);
 
+    // Reproduz um efeito de audio uma vez usando ffplay.
+    bool playOneShot(const std::string &audioPath) const;
+
     // Interrompe imediatamente a reproducao atual.
     void stop();
 

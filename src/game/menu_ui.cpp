@@ -185,6 +185,8 @@ void MenuUI::setScreen(GameScreen s)
         glowLatch_[i] = false;
     }
     btnHover_[0] = btnHover_[1] = btnHover_[2] = 0.f;
+    menuButtonHovered_[0] = menuButtonHovered_[1] = menuButtonHovered_[2] = false;
+    backButtonHovered_ = false;
     if (s == GameScreen::CharacterSelect)
     {
         resetSelection();
@@ -702,6 +704,7 @@ void MenuUI::processWandOnSelect_(int playerIdx, const Tracked &trk, double dt)
             if (c.drawProgress[playerIdx] >= 1.f)
             {
                 chosen_[playerIdx] = static_cast<int>(i);
+                soundEffects_.playOneShot("assets/sounds/confirmation_004.ogg");
             }
         }
     }
@@ -733,21 +736,28 @@ void MenuUI::update(const cv::Size &frameSize, const Tracked &p1, const Tracked 
             for (const Tracked *t : {&p1, &p2})
                 if (t->valid && btnRects[i]->contains(cv::Point(cvRound(t->pos.x), cvRound(t->pos.y))))
                     over = true;
+            if (over && !menuButtonHovered_[i])
+                soundEffects_.playOneShot("assets/sounds/select_008.ogg");
+            menuButtonHovered_[i] = over;
             const float target = over ? 1.f : 0.f;
             btnHover_[i] += (target - btnHover_[i]) * float(std::min(1.0, dt * 10.0));
         }
 
+        backButtonHovered_ = false;
         processWandOnTitle_(0, p1, dt);
         if (screen_ == GameScreen::Title)
             processWandOnTitle_(1, p2, dt);
     }
     else if (screen_ == GameScreen::CharacterSelect)
     {
+        menuButtonHovered_[0] = menuButtonHovered_[1] = menuButtonHovered_[2] = false;
+        backButtonHovered_ = false;
         processWandOnSelect_(0, p1, dt);
         processWandOnSelect_(1, p2, dt);
     }
     else if (screen_ == GameScreen::Info || screen_ == GameScreen::DuelReady)
     {
+        bool backOver = btnBackRect_.contains(mousePos_);
         for (int idx = 0; idx < 2; ++idx)
         {
             const Tracked &trk = (idx == 0) ? p1 : p2;
@@ -757,6 +767,8 @@ void MenuUI::update(const cv::Size &frameSize, const Tracked &p1, const Tracked 
                 continue;
             }
             cv::Point pt(cvRound(trk.pos.x), cvRound(trk.pos.y));
+            if (btnBackRect_.contains(pt))
+                backOver = true;
             if (btnBackRect_.contains(pt))
             {
                 backHover_[idx] = std::min(1.f, backHover_[idx] + float(dt) * 1.6f);
@@ -771,6 +783,10 @@ void MenuUI::update(const cv::Size &frameSize, const Tracked &p1, const Tracked 
                 backHover_[idx] = std::max(0.f, backHover_[idx] - float(dt) * 1.2f);
             }
         }
+        if (backOver && !backButtonHovered_)
+            soundEffects_.playOneShot("assets/sounds/select_008.ogg");
+        backButtonHovered_ = backOver;
+        menuButtonHovered_[0] = menuButtonHovered_[1] = menuButtonHovered_[2] = false;
     }
 }
 
@@ -787,16 +803,28 @@ void MenuUI::onMouseClick(int x, int y, const cv::Size &frameSize)
     if (screen_ == GameScreen::Title)
     {
         if (btnPlayRect_.contains(pt))
+        {
+            soundEffects_.playOneShot("assets/sounds/Click.ogg");
             setScreen(GameScreen::CharacterSelect);
+        }
         else if (btnInfoRect_.contains(pt))
+        {
+            soundEffects_.playOneShot("assets/sounds/Click.ogg");
             setScreen(GameScreen::Info);
+        }
         else if (btnGlowRect_.contains(pt))
+        {
+            soundEffects_.playOneShot("assets/sounds/Click.ogg");
             glowEnabled_ = !glowEnabled_;
+        }
     }
     else if (screen_ == GameScreen::Info)
     {
         if (btnBackRect_.contains(pt))
+        {
+            soundEffects_.playOneShot("assets/sounds/Click.ogg");
             setScreen(GameScreen::Title);
+        }
     }
     else if (screen_ == GameScreen::CharacterSelect)
     {
@@ -805,9 +833,15 @@ void MenuUI::onMouseClick(int x, int y, const cv::Size &frameSize)
             if (chars_[i].cardRect.contains(pt))
             {
                 if (chosen_[0] < 0)
+                {
                     chosen_[0] = static_cast<int>(i);
+                    soundEffects_.playOneShot("assets/sounds/confirmation_004.ogg");
+                }
                 else if (chosen_[1] < 0)
+                {
                     chosen_[1] = static_cast<int>(i);
+                    soundEffects_.playOneShot("assets/sounds/confirmation_004.ogg");
+                }
                 if (chosen_[0] >= 0 && chosen_[1] >= 0)
                     screen_ = GameScreen::DuelReady;
                 break;
@@ -817,7 +851,10 @@ void MenuUI::onMouseClick(int x, int y, const cv::Size &frameSize)
     else if (screen_ == GameScreen::DuelReady)
     {
         if (btnBackRect_.contains(pt))
+        {
+            soundEffects_.playOneShot("assets/sounds/Click.ogg");
             setScreen(GameScreen::Title);
+        }
     }
 }
 
