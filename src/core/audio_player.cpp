@@ -1,4 +1,5 @@
 #include "core/audio_player.h"
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <utility>
@@ -159,13 +160,15 @@ bool AudioPlayer::playLoop(const std::string &wavPath)
 #endif
 }
 
-bool AudioPlayer::playOneShot(const std::string &audioPath) const
+bool AudioPlayer::playOneShot(const std::string &audioPath, int volumePercent) const
 {
     if (!fileReadable(audioPath))
     {
         std::fprintf(stderr, "Aviso: nao foi possivel abrir o audio %s\n", audioPath.c_str());
         return false;
     }
+
+    volumePercent = std::clamp(volumePercent, 0, 100);
 
 #ifdef _WIN32
     const std::wstring widePath = toWidePath(audioPath);
@@ -175,7 +178,8 @@ bool AudioPlayer::playOneShot(const std::string &audioPath) const
         return false;
     }
 
-    std::wstring command = L"ffplay.exe -nodisp -autoexit -loglevel quiet -i \"";
+    std::wstring command = L"ffplay.exe -nodisp -autoexit -loglevel quiet -volume " +
+                           std::to_wstring(volumePercent) + L" -i \"";
     for (wchar_t ch : widePath)
     {
         if (ch == L'"')
@@ -221,8 +225,9 @@ bool AudioPlayer::playOneShot(const std::string &audioPath) const
             if (devNull > STDERR_FILENO)
                 close(devNull);
         }
+        const std::string volume = std::to_string(volumePercent);
         execl(ffplay.c_str(), ffplay.c_str(), "-nodisp", "-autoexit", "-loglevel", "quiet",
-              "-i", audioPath.c_str(), static_cast<char *>(nullptr));
+              "-volume", volume.c_str(), "-i", audioPath.c_str(), static_cast<char *>(nullptr));
         _exit(127);
     }
 

@@ -25,7 +25,7 @@ public:
     bool playLoop(const std::string &wavPath);
 
     // Reproduz um efeito de audio uma vez usando ffplay.
-    bool playOneShot(const std::string &audioPath) const;
+    bool playOneShot(const std::string &audioPath, int volumePercent = 100) const;
 
     // Interrompe imediatamente a reproducao atual.
     void stop();
