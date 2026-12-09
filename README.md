@@ -135,13 +135,13 @@ Pontuação: 10 por ponto de dano, +150 por especial que acerta, +50 por bloquei
 duelo-magos/
 ├── CMakeLists.txt
 ├── README.md
-├── assets/            # sprites PNG com alpha (feitiços, HUD)
-├── config/            # config.yaml (cores HSV, limiares, balanceamento)
+├── assets/            # sprites PNG com alpha, música do menu (audio/) e efeitos sonoros (sounds/)
+├── config/            # config.yaml (cores HSV, limiares, balanceamento) e placares salvos
 ├── src/
 │   ├── main.cpp       # só lê os argumentos e roda o App
-│   ├── core/          # App (loop principal, teclado, placar), timer, configuração
-│   ├── vision/        # captura, rastreamento da varinha, trajetória
-│   ├── gesture/       # pré-processamento, segmentação, classificador de formas
+│   ├── core/          # App (loop principal, teclado, placar), AudioPlayer, timer, HSV
+│   ├── vision/        # captura, rastreamento da varinha, filtro de Kalman, trajetória
+│   ├── gesture/       # pré-processamento, extração de atributos, classificador de formas
 │   ├── game/          # Match (regras, pontuação), especiais, menu, tela do duelo, placar salvo
 │   └── render/        # arena, animações dos magos, efeitos dos especiais, HUD, widgets
 └── tests/             # testes unitários e dataset de gestos
@@ -149,16 +149,17 @@ duelo-magos/
 
 ## Diagrama de classes
 
-O código está dividido em três visões. Legenda das setas:
+O código está dividido em três visões que cobrem todas as classes, structs, enums e módulos ativos em `src/`. Legenda das setas:
 
 - `*--` (losango cheio): composição, o objeto é dono do outro.
 - `o--`: agregação, guarda uma cópia ou uma lista.
-- `..>` (tracejada): usa ou produz.
+- `-->`: associação direta (campo/tipo de estado).
+- `..>` (tracejada): dependência (usa ou produz).
 - `<<módulo>>`: arquivo com funções livres (sem classe).
 
-### 1. Arquitetura: do loop principal à câmera
+### 1. Arquitetura: loop principal, áudio, visão, gestos e telas
 
-`App` é dono de tudo e roda o loop: lê a câmera, rastreia as varinhas (`SplitScreen`), transforma traços em formas (`ShapeClassifier`) e decide se mostra o menu (`MenuUI`) ou o duelo (`DuelScreen` + `Match`).
+`App` é dono do ciclo de vida do jogo: lê a câmera (`Camera`), rastreia as duas varinhas (`SplitScreen`), classifica traços em formas (`ShapeClassifier`), controla música e efeitos sonoros (`AudioPlayer`) e alterna entre o menu (`MenuUI`) e o combate (`DuelScreen` + `Match`).
 
 ```mermaid
 classDiagram
@@ -167,12 +168,14 @@ classDiagram
     class AppOptions {
         +int camera
         +string scoreFile
+        +string titleMusicFile
     }
     class App {
         -bool inDuel_
         -bool paused_
         -bool debug_
         -bool matchRecorded_
+        -bool titleMusicActive_
         +init() bool
         +run() int
         -step_() bool
@@ -183,19 +186,40 @@ classDiagram
         -onKnockout_()
         -finishMatch_()
         -savePending_(id)
+        -syncMenuMusic_()
+        -playSpellSound_(player, shape)
+    }
+    class AudioPlayer {
+        -atomic~bool~ playing_
+        +playLoop(wavPath) bool
+        +playOneShot(audioPath, volumePercent, gain)$ bool
+        +playSequence(clips) bool
+        +stop()
+        +isPlaying() bool
+    }
+    class AudioClip {
+        +string path
+        +int volumePercent
+        +float gain
+        +int delayBeforeMs
     }
     class FrameTimer {
+        +reset()
         +tick() double
+        +dt() double
         +now() double
     }
     class Camera {
         +open(index, w, h, fps) bool
         +read(out) bool
         +close()
+        +isOpen() bool
     }
     class SplitScreen {
         +update(frame, t)
         +draw(frame)
+        +clearPens()
+        +setPenDown(down)
         +combinedMask() Mat
         +player(i) PlayerView
         +zone(i) Rect
@@ -216,24 +240,33 @@ classDiagram
     }
     class WandKalman {
         +int maxLost
+        +float processNoisePos
+        +float processNoiseVel
+        +float measureNoise
         +update(d, t) Tracked
         +reset()
     }
     class AirPen {
         +Mat canvas
+        +bool penDown
+        +reset(size)
         +update(d)
+        +renderAssistant(frame)
         +hasFinishedStroke() bool
         +getStroke() vector~Point2f~
         +resetStroke()
     }
     class StrokeAssistant {
-        +smoothStroke(raw, passes)
+        +float snapRadius
+        +smoothStroke(raw, passes) vector~Point2f~
         +totalLength(pts) float
+        +renderOverlay(frame, stroke)
     }
     class Detection {
         +bool found
         +Point2f center
         +double area
+        +Rect bbox
     }
     class Tracked {
         +bool valid
@@ -242,25 +275,42 @@ classDiagram
         +Point2f vel
     }
     class ShapeClassifier {
-        +classify(points) ShapeResult
+        +classify(rawPoints) ShapeResult
     }
     class FeatureExtractor {
         +extract(pts) ShapeFeatures
-        +equiDistPts(pts, n)$
-        +normalize(pts)$
+        +equiDistPts(pts, n)$ vector~Point2f~
+        +normalize(pts)$ vector~Point2f~
+    }
+    class ShapeFeatures {
+        +bool closed
+        +int numVertices
+        +float circularity
+        +float aspectRatio
+        +int turns
+        +float starTipRatio
     }
     class ShapeResult {
         +Shape shape
         +float confidence
         +string resultText
     }
+    class GameScreen {
+        <<enumeration>>
+        Title
+        Info
+        CharacterSelect
+        DuelReady
+    }
     class MenuUI {
         -GameScreen screen_
         -int chosen_
+        -bool glowEnabled_
         +loadCharacters(dir) bool
         +update(size, p1, p2, dt)
         +draw(frame)
         +onMouseClick(x, y, size)
+        +onMouseMove(x, y)
         +setScreen(s)
         +setScoreboard(rows)
         +characterId(idx) string
@@ -269,13 +319,15 @@ classDiagram
     class CharacterDef {
         +string id
         +string name
+        +string selectImage
         +string playerImage
+        +string title
         +Mat portrait
         +Rect cardRect
     }
     class DuelScreen {
         +begin(menu, match, assets)
-        +onGesture(p, result, match)
+        +onGesture(p, result, match) bool
         +tick(dt)
         +render(display, frame, game, match, assets, debug, glow)
         +side(p) CombatSide
@@ -303,6 +355,7 @@ classDiagram
         +Mat frame
         +Mat fill
         +Rect slot
+        +valid() bool
     }
     class ScoreStore {
         -string path_
@@ -323,13 +376,14 @@ classDiagram
     }
     class InitialsEntry {
         +start(suggestion)
+        +reset()
         +handleKey(key, confirmed) bool
         +id() string
         +markSaved(id)
         +draw(img, time)
     }
 
-    App ..> AppOptions
+    App *-- AppOptions
     App *-- Camera
     App *-- SplitScreen
     App *-- MenuUI
@@ -340,7 +394,9 @@ classDiagram
     App *-- ScoreStore
     App *-- InitialsEntry
     App *-- FrameTimer
+    App "1" *-- "2" AudioPlayer : musica do menu e sons dos feiticos
     App o-- ScoreRecord : combate pendente
+    AudioPlayer ..> AudioClip : playSequence
 
     SplitScreen "1" *-- "2" WandDetector
     SplitScreen "1" *-- "2" WandKalman
@@ -355,8 +411,12 @@ classDiagram
     AirPen ..> Detection : usa
 
     ShapeClassifier *-- FeatureExtractor
+    FeatureExtractor ..> ShapeFeatures : extrai
+    ShapeClassifier ..> ShapeFeatures : avalia
     ShapeClassifier ..> ShapeResult : produz
 
+    MenuUI *-- AudioPlayer : efeitos do menu
+    MenuUI --> GameScreen
     MenuUI "1" *-- "6" CharacterDef
     MenuUI o-- ScoreRecord : tabela de recordes
     MenuUI ..> Tracked : varinhas no menu
@@ -374,7 +434,7 @@ classDiagram
 
 ### 2. Regras do combate (`game/`)
 
-`Match` é a fonte da verdade da luta: vida, mana, recarga, projéteis em voo, especiais, textos de combate e pontuação. Feitiços comuns vêm da tabela `spellTable()` e os especiais de cada personagem, de `specialDef()`.
+`Match` é a fonte da verdade da luta: vida, mana, recarga, projéteis em voo, especiais, textos flutuantes de combate e pontuação. Feitiços comuns vêm da tabela `spellTable()` e os especiais de cada personagem, de `specialDef()`.
 
 ```mermaid
 classDiagram
@@ -384,14 +444,17 @@ classDiagram
         -float time_
         -MatchState state_
         -int score_
+        -int lastLifeBonus_
         +update(dt)
         +cast(player, shape) bool
         +reset()
         +setSpecial(p, kind)
+        +special(p) SpecialKind
         +anim(p) FighterAnim
         +projectiles() vector~Projectile~
         +combatTexts() vector~CombatText~
         +score(p) int
+        +lastLifeBonus() int
         +winner() int
         +inIntro() bool
         -hit_(projectile)
@@ -401,6 +464,7 @@ classDiagram
         +float health
         +float mana
         +float cooldown
+        +float shieldTime
         +int shieldBlocks
         +float hitAnim
         +float castAnim
@@ -421,8 +485,19 @@ classDiagram
         +string text
         +float age
     }
+    class CombatTextKind {
+        <<enumeration>>
+        Damage
+        Blocked
+        Heal
+        Mana
+        Drain
+        Pierce
+    }
     class FighterAnim {
         +float hitT
+        +float hitPower
+        +float hitFlash
         +float castT
         +float koT
         +float victoryT
@@ -435,12 +510,17 @@ classDiagram
         +float manaCost
         +float damage
         +float travelTime
+        +float duration
+        +int blocks
     }
     class SpecialDef {
         +string name
         +string effect
         +float damage
+        +float travelTime
+        +float launchDelay
         +int shots
+        +float shotGap
         +bool pierceShield
         +float drainMana
         +float healSelf
@@ -457,6 +537,7 @@ classDiagram
     }
     class SpellType {
         <<enumeration>>
+        Nenhum
         AtaqueFraco
         AtaqueMedio
         AtaqueForte
@@ -465,6 +546,7 @@ classDiagram
     }
     class SpecialKind {
         <<enumeration>>
+        Padrao
         ChuvaDeCodigo
         OlhoQueTudoVe
         CargaDoGeneral
@@ -486,22 +568,26 @@ classDiagram
     Match --> MatchState
     Match ..> SpellDef : spellFor(shape)
     Match ..> SpecialDef : specialDef(kind)
+    CombatText --> CombatTextKind
     SpellDef --> SpellType
     SpellDef ..> Shape : uma por forma
     SpecialDef ..> SpecialKind : uma por personagem
     Player --> SpecialKind
     Projectile --> SpellType
     Projectile --> SpecialKind
+    FighterAnim --> SpellType
+    FighterAnim --> SpecialKind
 ```
 
-### 3. Desenho (`render/`)
+### 3. Renderização e interface (`render/`)
 
-O desenho é feito por módulos de funções livres que só leem o estado (`Match`, `Assets`) e pintam numa `cv::Mat`.
+O desenho é feito por módulos de funções livres que apenas leem o estado (`Match`, `Assets`) e pintam numa `cv::Mat`.
 
 ```mermaid
 classDiagram
     direction TB
 
+    class App
     class DuelScreen
     class MenuUI
     class InitialsEntry
@@ -509,8 +595,14 @@ classDiagram
     class hud {
         <<módulo>>
         +drawGame(view, match, assets, glow)
+        +statBarSize(assets, maxSize) Size
         +drawStatBar(dst, assets, kind, side, v01, rect, label)
         +arenaProjectileX(pr, width) int
+    }
+    class BarKind {
+        <<enumeration>>
+        Health
+        Mana
     }
     class combat_ui {
         <<módulo>>
@@ -523,27 +615,39 @@ classDiagram
         +superDarken(anim) float
         +drawKOBanner(view, koT)
         +moveStyleFor(id) MoveStyle
+        +moveAccent(style) Scalar
     }
     class special_fx {
         <<módulo>>
+        +specialColor(kind) Scalar
         +drawSuperCutIn(img, side, t, portrait, name, kind)
         +drawSpecialProjectile(view, kind, c, dir, time, H)
         +drawMaxwellTiger(view, frames, dir, t, xFrom, xTo, H, time)
+        +drawHolyCross(view, xTarget, t, H, time)
         +drawNeriCross(view, frames, dir, t, xFrom, xTo, H, time)
+        +drawNeriPhone(view, frames, groundCenter, H)
         +drawIntegralWave(view, xFrom, xTo, front, H, time)
         +drawScreenBug(img, cx, time, seed)
     }
     class sprites {
         <<módulo>>
         +loadSprite(path, height) Mat
+        +loadStrip(path, frameW, height) vector~Mat~
+        +loadWizardFrames(path, out) bool
+        +loadBarSkin(path, frameWidth, out) bool
         +drawSprite(dst, spr, center)
         +coverCrop(src, size, focusY) Mat
         +cropToAlpha(src) Mat
     }
     class ui_widgets {
         <<módulo>>
+        +playerColor(p) Scalar
+        +fillTranslucent(img, rect, col, alpha)
         +panel(img, rect, accent)
+        +panelTitle(img, rect, title, accent, scale)
         +wrapText(text, font, scale, thick, maxW)
+        +putWrapped(img, text, org, maxW, font, scale, col) int
+        +fitScale(text, font, maxScale, thick, maxW) double
         +drawShapeIcon(img, shape, box, col)
         +drawStar(img, c, r, col)
         +pausedOverlay(img)
@@ -565,15 +669,19 @@ classDiagram
         Subramana
     }
 
+    App ..> ui_widgets : pausedOverlay
     DuelScreen ..> combat_ui
     DuelScreen ..> hud
     DuelScreen ..> special_fx : cut-in e bug do Derzu
+    hud ..> BarKind
     hud ..> fighter_anim : magos animados
     hud ..> special_fx : projeteis especiais
     hud ..> sprites
     fighter_anim --> MoveStyle
     combat_ui ..> ui_widgets
     MenuUI ..> ui_widgets
+    MenuUI ..> special_fx : cores dos especiais
+    MenuUI ..> sprites : retratos e previews
     MenuUI ..> pixel_fx : tabela de recordes
     InitialsEntry ..> pixel_fx
     special_fx ..> pixel_fx
