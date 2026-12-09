@@ -1,7 +1,9 @@
 #include "core/audio_player.h"
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -68,6 +70,7 @@ namespace
         full.resize(written);
         return full;
     }
+
 #else
     struct PlayerCommand
     {
@@ -116,6 +119,7 @@ namespace
         }
         return available;
     }
+
 #endif
 } // namespace
 
@@ -160,7 +164,7 @@ bool AudioPlayer::playLoop(const std::string &wavPath)
 #endif
 }
 
-bool AudioPlayer::playOneShot(const std::string &audioPath, int volumePercent) const
+bool AudioPlayer::playOneShot(const std::string &audioPath, int volumePercent, float gain)
 {
     if (!fileReadable(audioPath))
     {
@@ -169,6 +173,7 @@ bool AudioPlayer::playOneShot(const std::string &audioPath, int volumePercent) c
     }
 
     volumePercent = std::clamp(volumePercent, 0, 100);
+    gain = std::clamp(gain, 0.f, 4.f);
 
 #ifdef _WIN32
     const std::wstring widePath = toWidePath(audioPath);
@@ -179,7 +184,8 @@ bool AudioPlayer::playOneShot(const std::string &audioPath, int volumePercent) c
     }
 
     std::wstring command = L"ffplay.exe -nodisp -autoexit -loglevel quiet -volume " +
-                           std::to_wstring(volumePercent) + L" -i \"";
+                           std::to_wstring(volumePercent) + L" -af \"volume=" +
+                           std::to_wstring(gain) + L"\" -i \"";
     for (wchar_t ch : widePath)
     {
         if (ch == L'"')
@@ -208,6 +214,8 @@ bool AudioPlayer::playOneShot(const std::string &audioPath, int volumePercent) c
         return false;
     }
 
+    const std::string filter = "volume=" + std::to_string(gain);
+    const std::string volume = std::to_string(volumePercent);
     const pid_t pid = fork();
     if (pid < 0)
     {
@@ -225,9 +233,9 @@ bool AudioPlayer::playOneShot(const std::string &audioPath, int volumePercent) c
             if (devNull > STDERR_FILENO)
                 close(devNull);
         }
-        const std::string volume = std::to_string(volumePercent);
         execl(ffplay.c_str(), ffplay.c_str(), "-nodisp", "-autoexit", "-loglevel", "quiet",
-              "-volume", volume.c_str(), "-i", audioPath.c_str(), static_cast<char *>(nullptr));
+              "-volume", volume.c_str(), "-af", filter.c_str(),
+              "-i", audioPath.c_str(), static_cast<char *>(nullptr));
         _exit(127);
     }
 
@@ -241,6 +249,60 @@ bool AudioPlayer::playOneShot(const std::string &audioPath, int volumePercent) c
         .detach();
     return true;
 #endif
+}
+
+bool AudioPlayer::playSequence(std::vector<AudioClip> clips) const
+{
+    if (clips.empty())
+        return false;
+
+    for (AudioClip &clip : clips)
+    {
+        if (!fileReadable(clip.path))
+        {
+            std::fprintf(stderr, "Aviso: nao foi possivel abrir o audio %s\n", clip.path.c_str());
+            return false;
+        }
+        clip.volumePercent = std::clamp(clip.volumePercent, 0, 100);
+        clip.gain = std::clamp(clip.gain, 0.f, 4.f);
+        clip.delayBeforeMs = std::max(0, clip.delayBeforeMs);
+    }
+
+#ifdef _WIN32
+    if (SearchPathW(nullptr, L"ffplay.exe", nullptr, 0, nullptr, nullptr) == 0)
+    {
+        std::fprintf(stderr, "Aviso: ffplay nao esta disponivel para reproduzir a sequencia de audio\n");
+        return false;
+    }
+    std::thread([clips = std::move(clips)]
+                {
+                    for (const AudioClip &clip : clips)
+                    {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(clip.delayBeforeMs));
+                        if (!AudioPlayer::playOneShot(clip.path, clip.volumePercent, clip.gain))
+                            return;
+                    }
+                })
+        .detach();
+#else
+    const std::string ffplay = findInPath("ffplay");
+    if (ffplay.empty())
+    {
+        std::fprintf(stderr, "Aviso: ffplay nao esta no PATH; nao foi possivel reproduzir a sequencia de audio\n");
+        return false;
+    }
+    std::thread([clips = std::move(clips)]
+                {
+                    for (const AudioClip &clip : clips)
+                    {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(clip.delayBeforeMs));
+                        if (!AudioPlayer::playOneShot(clip.path, clip.volumePercent, clip.gain))
+                            return;
+                    }
+                })
+        .detach();
+#endif
+    return true;
 }
 
 void AudioPlayer::stop()

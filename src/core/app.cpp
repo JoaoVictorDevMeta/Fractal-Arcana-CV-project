@@ -110,7 +110,7 @@ void App::handleStrokes_()
             std::vector<cv::Point2f> stroke = pen.getStroke();
             const ShapeResult result = classifier_.classify(stroke);
             if (duel_.onGesture(p, result, match_))
-                playSpellSound_(result.shape);
+                playSpellSound_(p, result.shape);
         }
         pen.resetStroke();
         pen.canvas.setTo(cv::Scalar::all(0));
@@ -199,16 +199,19 @@ bool App::handleKey_(int key)
         {
             const Shape shape = static_cast<Shape>(key - '1');
             if (match_.cast(0, shape))
-                playSpellSound_(shape);
+                playSpellSound_(0, shape);
         }
         else if (key >= '6' && key <= '9')
         {
             const Shape shape = static_cast<Shape>(key - '6');
             if (match_.cast(1, shape))
-                playSpellSound_(shape);
+                playSpellSound_(1, shape);
         }
         else if (key == '0')
-            match_.cast(1, Shape::Estrela);
+        {
+            if (match_.cast(1, Shape::Estrela))
+                playSpellSound_(1, Shape::Estrela);
+        }
         break;
     }
     return true;
@@ -276,8 +279,34 @@ void App::syncMenuMusic_()
         menuMusic_.stop();
 }
 
-void App::playSpellSound_(Shape shape)
+void App::playSpellSound_(int player, Shape shape)
 {
+    if (shape == Shape::Estrela)
+    {
+        if (match_.special(player) == SpecialKind::SingularidadeMana)
+        {
+            spellSounds_.playSequence({
+                {"assets/sounds/especial_init.mp3", 100, 1.f, 0},
+                {"assets/sounds/special_anand.mp3", 100, 1.15f, 2000},
+            });
+        }
+        else if (match_.special(player) == SpecialKind::OlhoQueTudoVe)
+        {
+            spellSounds_.playSequence({
+                {"assets/sounds/especial_init.mp3", 100, 1.f, 0},
+                {"assets/sounds/special_menegueti.mp3", 100, 1.f, 2000},
+            });
+        }
+        else if (match_.special(player) == SpecialKind::FuriaDaFloresta)
+        {
+            spellSounds_.playSequence({
+                {"assets/sounds/especial_init.mp3", 100, 1.f, 0},
+                {"assets/sounds/special_baltar.mp3", 100, 1.f, 1000},
+            });
+        }
+        return;
+    }
+
     if (shape == Shape::Circulo)
     {
         spellSounds_.playOneShot("assets/sounds/shieldEffect.mp3");

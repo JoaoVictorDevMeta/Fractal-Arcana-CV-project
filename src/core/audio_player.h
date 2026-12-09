@@ -1,10 +1,19 @@
 #pragma once
 #include <atomic>
 #include <string>
+#include <vector>
 #ifndef _WIN32
 #include <mutex>
 #include <thread>
 #endif
+
+struct AudioClip
+{
+    std::string path;
+    int volumePercent = 100;
+    float gain = 1.f;
+    int delayBeforeMs = 0; // milliseconds after the previous clip starts
+};
 
 // Reprodutor de musica de fundo em loop continuo (arquivos WAV PCM).
 // Usa os recursos nativos do sistema operacional, sem dependencias externas:
@@ -25,7 +34,8 @@ public:
     bool playLoop(const std::string &wavPath);
 
     // Reproduz um efeito de audio uma vez usando ffplay.
-    bool playOneShot(const std::string &audioPath, int volumePercent = 100) const;
+    static bool playOneShot(const std::string &audioPath, int volumePercent = 100, float gain = 1.f);
+    bool playSequence(std::vector<AudioClip> clips) const;
 
     // Interrompe imediatamente a reproducao atual.
     void stop();
