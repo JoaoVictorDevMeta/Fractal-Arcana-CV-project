@@ -17,6 +17,12 @@ if(SRC)
   add_executable(duelo_magos ${SRC})
   target_include_directories(duelo_magos PRIVATE src)
   target_link_libraries(duelo_magos PRIVATE ${OpenCV_LIBS})
+  if(WIN32)
+    target_link_libraries(duelo_magos PRIVATE winmm)
+  else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(duelo_magos PRIVATE Threads::Threads)
+  endif()
 endif()
 
 # --- Ferramentas ------------------------------------------------------------
