@@ -25,6 +25,8 @@ public:
     void draw(cv::Mat& frame) const;              // tinta, divisoria, marcadores
     void clearPens();
     void setPenDown(bool down);
+    void setSplitEnabled(bool split);             // false = tela inteira (menus); true = metade por jogador (duelo)
+    bool splitEnabled() const { return splitEnabled_; }
     cv::Mat combinedMask() const;                 // mascaras lado a lado (debug)
 
     const PlayerView& player(int i) const { return view_[i]; }
@@ -34,6 +36,7 @@ private:
     void configure_(const cv::Size& size);
 
     cv::Size size_;
+    bool splitEnabled_ = true;
     std::array<cv::Rect,    2> zone_;
     std::array<cv::Mat,     2> mask_;
     std::array<PlayerView,  2> view_;

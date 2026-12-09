@@ -88,6 +88,7 @@ private:
     void drawManaBlocks_(cv::Mat &frame) const;
     void drawInfoScreen_(cv::Mat &frame) const;
     void drawCharacterSelect_(cv::Mat &frame) const;
+    void drawWandCursors_(cv::Mat &frame) const;
 
     void processWandOnTitle_(int playerIdx, const Tracked &trk, double dt);
     void processWandOnSelect_(int playerIdx, const Tracked &trk, double dt);
@@ -172,4 +173,7 @@ private:
     void drawCharacterPreview_(cv::Mat &frame, int p) const;
     cv::Point2f lastWandPos_[2]{{0.f, 0.f}, {0.f, 0.f}};
     bool hasLastWand_[2]{false, false};
+    cv::Point2f wandPos_[2]{{0.f, 0.f}, {0.f, 0.f}};
+    bool wandValid_[2]{false, false};
+    bool wandDetected_[2]{false, false};
 };

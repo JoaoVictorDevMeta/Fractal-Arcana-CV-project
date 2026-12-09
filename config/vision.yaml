@@ -1,7 +1,7 @@
 wand_blue:
-  h_min: 95
-  h_max: 135
-  s_min: 80
+  h_min: 100
+  h_max: 128
+  s_min: 145
   s_max: 255
-  v_min: 50
+  v_min: 105
   v_max: 255

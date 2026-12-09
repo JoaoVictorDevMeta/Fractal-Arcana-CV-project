@@ -739,6 +739,15 @@ void MenuUI::update(const cv::Size &frameSize, const Tracked &p1, const Tracked 
     if (screen_ != GameScreen::Title) // relogio das animacoes das outras telas
         titleTime_ += float(dt);
 
+    const Tracked *trks[2] = {&p1, &p2};
+    for (int i = 0; i < 2; ++i)
+    {
+        wandValid_[i] = trks[i]->valid;
+        wandDetected_[i] = trks[i]->detected;
+        if (trks[i]->valid)
+            wandPos_[i] = trks[i]->pos;
+    }
+
     if (screen_ == GameScreen::Title)
     {
         updateManaBlocks_(frameSize, dt);
@@ -931,6 +940,98 @@ void MenuUI::draw(cv::Mat &frame) const
     else
     {
         drawCharacterSelect_(frame);
+    }
+    drawWandCursors_(frame);
+}
+
+void MenuUI::drawWandCursors_(cv::Mat &frame) const
+{
+    if (frame.empty())
+        return;
+    const int W = frame.cols;
+    const int H = frame.rows;
+    const double k = std::clamp(H / 720.0, 0.6, 1.6);
+
+    const cv::Scalar coreColors[2] = {
+        cv::Scalar(255, 160, 30), // P1: azul (BGR)
+        cv::Scalar(80, 245, 90),  // P2: verde (BGR)
+    };
+    const cv::Scalar brightColors[2] = {
+        cv::Scalar(255, 225, 140), // P1: azul claro
+        cv::Scalar(170, 255, 180), // P2: verde claro
+    };
+    const char *labels[2] = {"P1", "P2"};
+
+    for (int p = 0; p < 2; ++p)
+    {
+        if (!wandValid_[p])
+            continue;
+
+        const cv::Point center(std::clamp(cvRound(wandPos_[p].x), 0, W - 1),
+                               std::clamp(cvRound(wandPos_[p].y), 0, H - 1));
+        const cv::Scalar &col = coreColors[p];
+        const cv::Scalar &bright = brightColors[p];
+
+        const int outerR = std::max(10, cvRound((16.0 + 2.5 * std::sin(titleTime_ * 6.0 + p * 1.5)) * k));
+        const int innerR = std::max(4, cvRound(6.0 * k));
+        const int tick = std::max(4, cvRound(7.0 * k));
+
+        // Halo suave ao redor do cursor para destacar sobre fundos claros ou escuros
+        const int haloR = outerR + std::max(6, cvRound(8.0 * k));
+        const cv::Rect roiRect = cv::Rect(center.x - haloR, center.y - haloR, 2 * haloR + 1, 2 * haloR + 1) &
+                                 cv::Rect(0, 0, W, H);
+        if (roiRect.width > 0 && roiRect.height > 0)
+        {
+            cv::Mat overlay = frame(roiRect).clone();
+            cv::circle(overlay, center - roiRect.tl(), haloR, col, cv::FILLED, cv::LINE_AA);
+            cv::addWeighted(overlay, 0.25, frame(roiRect), 0.75, 0.0, frame(roiRect));
+        }
+
+        // Tracos de mira (N, S, L, O) com contorno escuro
+        const cv::Point dirs[4] = {{0, -1}, {0, 1}, {-1, 0}, {1, 0}};
+        for (const cv::Point &d : dirs)
+        {
+            const cv::Point a = center + d * std::max(2, outerR - 3);
+            const cv::Point b = center + d * (outerR + tick);
+            cv::line(frame, a, b, cv::Scalar(10, 8, 15), 4, cv::LINE_AA);
+            cv::line(frame, a, b, bright, 2, cv::LINE_AA);
+        }
+
+        // Anel externo com contorno escuro para contraste
+        cv::circle(frame, center, outerR, cv::Scalar(10, 8, 15), 5, cv::LINE_AA);
+        cv::circle(frame, center, outerR, col, 3, cv::LINE_AA);
+
+        // Nucleo: preenchido quando detectado ao vivo, vazado quando previsto pelo Kalman
+        if (wandDetected_[p])
+        {
+            cv::circle(frame, center, innerR, cv::Scalar(10, 8, 15), cv::FILLED, cv::LINE_AA);
+            cv::circle(frame, center, std::max(2, innerR - 1), bright, cv::FILLED, cv::LINE_AA);
+            cv::circle(frame, center, std::max(1, innerR / 2), cv::Scalar(255, 255, 255), cv::FILLED, cv::LINE_AA);
+        }
+        else
+        {
+            cv::circle(frame, center, innerR, bright, 2, cv::LINE_AA);
+        }
+
+        // Etiqueta compacta P1 / P2 ao lado do cursor
+        const double ts = 0.45 * k;
+        int baseline = 0;
+        const cv::Size tsz = cv::getTextSize(labels[p], cv::FONT_HERSHEY_DUPLEX, ts, 1, &baseline);
+        const int padX = 5, padY = 4;
+        const int tagW = tsz.width + 2 * padX;
+        const int tagH = tsz.height + 2 * padY;
+        int tagX = center.x + outerR + 6;
+        if (tagX + tagW > W - 4)
+            tagX = center.x - outerR - 6 - tagW;
+        int tagY = center.y - outerR - tagH / 2;
+        tagX = std::clamp(tagX, 2, std::max(2, W - tagW - 2));
+        tagY = std::clamp(tagY, 2, std::max(2, H - tagH - 2));
+
+        const cv::Rect tagRect(tagX, tagY, tagW, tagH);
+        cv::rectangle(frame, tagRect, cv::Scalar(15, 12, 22), cv::FILLED);
+        cv::rectangle(frame, tagRect, col, 2);
+        cv::putText(frame, labels[p], {tagX + padX, tagY + tagH - padY},
+                    cv::FONT_HERSHEY_DUPLEX, ts, cv::Scalar(255, 255, 255), 1, cv::LINE_AA);
     }
 }
 

@@ -18,7 +18,7 @@ bool App::init()
     }
 
     // cores das varinhas: P1 calibrada em config/, P2 verde por padrao
-    game_.detector[1].range = HsvRange{40, 85, 80, 255, 50, 255};
+    game_.detector[1].range = HsvRange{40, 85, 110, 255, 100, 255};
     if (!loadRange("config/vision_p1.yaml", game_.detector[0].range))
         loadRange("config/vision.yaml", game_.detector[0].range);
     loadRange("config/vision_p2.yaml", game_.detector[1].range);
@@ -32,6 +32,7 @@ bool App::init()
     cv::namedWindow(kWindow, cv::WINDOW_NORMAL);
     cv::resizeWindow(kWindow, 960, 600);
     cv::setMouseCallback(kWindow, &App::onMouse_, this);
+    game_.setSplitEnabled(false); // menus usam tela inteira; duelo usa split-screen
     cam_.setExtraSaturation(menu_.extraSaturationEnabled());
     syncMenuMusic_();
     return true;
@@ -72,6 +73,7 @@ bool App::step_()
     const bool wasInDuel = menu_.screen() == GameScreen::DuelReady;
 
     const double dt = timer_.tick();
+    game_.setSplitEnabled(menu_.screen() == GameScreen::DuelReady);
     if (!paused_)
     {
         game_.update(frame_, timer_.now()); // deteccao + Kalman das duas varinhas
@@ -314,6 +316,11 @@ void App::playSpellSound_(int player, Shape shape)
                 {"assets/sounds/especial_init.mp3", 100, 1.f, 0},
                 {"assets/sounds/special_baltar.mp3", 100, 1.f, 1000},
             });
+        }
+        else if (match_.special(player) == SpecialKind::ChuvaDeCodigo)
+        {
+            spellSounds_.playOneShot("assets/sounds/special_derzu.mp3");
+            spellSounds_.playOneShot("assets/audio/theworld.wav");
         }
         return;
     }

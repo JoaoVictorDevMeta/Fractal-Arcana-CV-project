@@ -15,6 +15,6 @@ private:
     cv::Mat kernel_ = cv::getStructuringElement(cv::MORPH_ELLIPSE, cv::Size(5, 5));
 public:
     HsvRange range;
-    double minArea = 30.0;
+    double minArea = 120.0;
     Detection detect(cv::Mat& bgr, cv::Mat* maskOut = nullptr);
 };

@@ -25,28 +25,44 @@ void SplitScreen::configure_(const cv::Size &size)
     }
 }
 
+void SplitScreen::setSplitEnabled(bool split)
+{
+    if (splitEnabled_ == split)
+        return;
+    splitEnabled_ = split;
+    for (int i = 0; i < 2; ++i)
+    {
+        kalman[i].reset();
+        mask_[i].release();
+        view_[i] = {};
+    }
+    if (size_.width > 0 && size_.height > 0)
+        clearPens();
+}
+
 void SplitScreen::update(const cv::Mat &frame, double t)
 {
     if (frame.size() != size_)
         configure_(frame.size());
 
+    const cv::Rect fullFrame(0, 0, size_.width, size_.height);
     for (int i = 0; i < 2; ++i)
     {
-        // O detector existente roda so na metade do jogador (view, sem copia).
-
-        cv::Mat half = frame(zone_[i]);
-        Detection d = detector[i].detect(half, &mask_[i]);
+        // No duelo cada detector roda na metade do jogador; nos menus, na tela inteira.
+        const cv::Rect &roiRect = splitEnabled_ ? zone_[i] : fullFrame;
+        cv::Mat roi = frame(roiRect);
+        Detection d = detector[i].detect(roi, &mask_[i]);
         if (d.found)
         { // volta para coordenadas do frame inteiro
-            d.center += cv::Point2f(zone_[i].tl());
-            d.bbox += zone_[i].tl();
+            d.center += cv::Point2f(roiRect.tl());
+            d.bbox += roiRect.tl();
         }
 
         Tracked k = kalman[i].update(d, t);
         if (k.valid)
-        { // mantem o ponto dentro da metade do jogador
-            k.pos.x = std::clamp(k.pos.x, float(zone_[i].x), float(zone_[i].br().x - 1));
-            k.pos.y = std::clamp(k.pos.y, float(zone_[i].y), float(zone_[i].br().y - 1));
+        { // mantem o ponto dentro da zona ativa do jogador
+            k.pos.x = std::clamp(k.pos.x, float(roiRect.x), float(roiRect.br().x - 1));
+            k.pos.y = std::clamp(k.pos.y, float(roiRect.y), float(roiRect.br().y - 1));
         }
         view_[i] = {d, k};
 
@@ -108,7 +124,13 @@ cv::Mat SplitScreen::combinedMask() const
 {
     cv::Mat out = cv::Mat::zeros(size_, CV_8UC1);
     for (int i = 0; i < 2; ++i)
-        if (!mask_[i].empty() && mask_[i].size() == zone_[i].size())
+    {
+        if (mask_[i].empty())
+            continue;
+        if (splitEnabled_ && mask_[i].size() == zone_[i].size())
             mask_[i].copyTo(out(zone_[i]));
+        else if (!splitEnabled_ && mask_[i].size() == size_)
+            cv::bitwise_or(out, mask_[i], out);
+    }
     return out;
 }
