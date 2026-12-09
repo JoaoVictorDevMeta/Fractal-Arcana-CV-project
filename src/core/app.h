@@ -1,4 +1,5 @@
 #pragma once
+#include "core/audio_player.h"
 #include "core/timer.h"
 #include "game/duel_screen.h"
 #include "game/initials_entry.h"
@@ -14,8 +15,9 @@
 
 struct AppOptions
 {
-    int camera = 0;                                     // indice da webcam (--camera N)
-    std::string scoreFile = "config/placares.txt"; // todos os combates (tabela de recordes)
+    int camera = 0;                                        // indice da webcam (--camera N)
+    std::string scoreFile = "config/placares.txt";         // todos os combates (tabela de recordes)
+    std::string titleMusicFile = "assets/audio/menu_theme.wav"; // melodia de fundo da tela inicial
 };
 
 // Aplicacao do jogo: abre a camera e a janela, e roda o loop principal
@@ -37,6 +39,7 @@ private:
     void onKnockout_();                       // K.O.: guarda o resultado e abre o registro de 3 letras
     void finishMatch_();                      // saindo do duelo: salva o combate que ainda nao foi salvo
     void savePending_(const std::string &id); // grava o combate com o registro escolhido
+    void syncMenuMusic_();                    // toca em loop na tela inicial e para ao sair dela
     ScoreRecord currentRecord_() const;       // resultado atual da partida
     static void onMouse_(int event, int x, int y, int flags, void *self);
 
@@ -54,6 +57,8 @@ private:
     InitialsEntry entry_;     // registro de 3 letras no fim da luta
     ScoreRecord pending_;     // combate terminado esperando o registro
     bool hasPending_ = false;
+    AudioPlayer menuMusic_;   // melodia em loop da tela inicial
+    bool titleMusicActive_ = false;
     FrameTimer timer_;
 
     cv::Mat frame_;

@@ -32,6 +32,7 @@ bool App::init()
     cv::namedWindow(kWindow, cv::WINDOW_NORMAL);
     cv::resizeWindow(kWindow, 960, 600);
     cv::setMouseCallback(kWindow, &App::onMouse_, this);
+    syncMenuMusic_();
     return true;
 }
 
@@ -40,6 +41,8 @@ int App::run()
     while (step_())
     {
     }
+    menuMusic_.stop();
+    titleMusicActive_ = false;
     finishMatch_(); // camera fechou ou ESC no meio do duelo: o combate tambem fica salvo
     cam_.close();
     return 0;
@@ -53,7 +56,10 @@ void App::onMouse_(int event, int x, int y, int, void *self)
     if (event == cv::EVENT_MOUSEMOVE)
         app->menu_.onMouseMove(x, y);
     else if (event == cv::EVENT_LBUTTONDOWN)
+    {
         app->menu_.onMouseClick(x, y, app->frameSize_);
+        app->syncMenuMusic_();
+    }
 }
 
 bool App::step_()
@@ -79,10 +85,12 @@ bool App::step_()
         if (!paused_)
             menu_.update(frame_.size(), game_.player(0).trk, game_.player(1).trk, dt);
     }
+    syncMenuMusic_();
 
     present_();
     if (!handleKey_(cv::waitKey(1)))
         return false;
+    syncMenuMusic_();
 
     // saiu do duelo (tecla M ou clique em "Menu"): o combate e salvo mesmo sem registro
     if (wasInDuel && menu_.screen() != GameScreen::DuelReady)
@@ -244,4 +252,16 @@ void App::finishMatch_()
         matchRecorded_ = true;
         menu_.setScoreboard(scores_.recentBest(5));
     }
+}
+
+void App::syncMenuMusic_()
+{
+    const bool onTitle = (menu_.screen() == GameScreen::Title);
+    if (onTitle == titleMusicActive_)
+        return;
+    titleMusicActive_ = onTitle;
+    if (onTitle)
+        menuMusic_.playLoop(opt_.titleMusicFile);
+    else
+        menuMusic_.stop();
 }
