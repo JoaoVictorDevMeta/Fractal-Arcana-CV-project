@@ -110,7 +110,7 @@ void App::handleStrokes_()
             std::vector<cv::Point2f> stroke = pen.getStroke();
             const ShapeResult result = classifier_.classify(stroke);
             if (duel_.onGesture(p, result, match_))
-                playAttackSound_(result.shape);
+                playSpellSound_(result.shape);
         }
         pen.resetStroke();
         pen.canvas.setTo(cv::Scalar::all(0));
@@ -199,13 +199,13 @@ bool App::handleKey_(int key)
         {
             const Shape shape = static_cast<Shape>(key - '1');
             if (match_.cast(0, shape))
-                playAttackSound_(shape);
+                playSpellSound_(shape);
         }
         else if (key >= '6' && key <= '9')
         {
             const Shape shape = static_cast<Shape>(key - '6');
             if (match_.cast(1, shape))
-                playAttackSound_(shape);
+                playSpellSound_(shape);
         }
         else if (key == '0')
             match_.cast(1, Shape::Estrela);
@@ -276,8 +276,14 @@ void App::syncMenuMusic_()
         menuMusic_.stop();
 }
 
-void App::playAttackSound_(Shape shape)
+void App::playSpellSound_(Shape shape)
 {
+    if (shape == Shape::Circulo)
+    {
+        spellSounds_.playOneShot("assets/sounds/shieldEffect.mp3");
+        return;
+    }
+
     if (shape == Shape::Triangulo)
     {
         spellSounds_.playOneShot("assets/sounds/triangleSpell.mp3");

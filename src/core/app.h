@@ -41,7 +41,7 @@ private:
     void finishMatch_();                      // saindo do duelo: salva o combate que ainda nao foi salvo
     void savePending_(const std::string &id); // grava o combate com o registro escolhido
     void syncMenuMusic_();                    // toca em loop na tela inicial e para ao sair dela
-    void playAttackSound_(Shape shape);
+    void playSpellSound_(Shape shape);
     ScoreRecord currentRecord_() const;       // resultado atual da partida
     static void onMouse_(int event, int x, int y, int flags, void *self);
 
