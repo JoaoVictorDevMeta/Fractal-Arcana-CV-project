@@ -297,6 +297,14 @@ void App::playSpellSound_(int player, Shape shape)
                 {"assets/sounds/special_menegueti.mp3", 100, 1.f, 2000},
             });
         }
+        else if (match_.special(player) == SpecialKind::CargaDoGeneral)
+        {
+            spellSounds_.playOneShot("assets/sounds/special_venegas.mp3");
+        }
+        else if (match_.special(player) == SpecialKind::SobrecargaSistema)
+        {
+            spellSounds_.playOneShot("assets/sounds/special_neri.mp3", 100, 4.f);
+        }
         else if (match_.special(player) == SpecialKind::FuriaDaFloresta)
         {
             spellSounds_.playSequence({
