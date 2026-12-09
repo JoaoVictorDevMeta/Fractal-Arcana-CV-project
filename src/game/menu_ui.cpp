@@ -10,6 +10,7 @@
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <cstdio>
 
@@ -87,9 +88,13 @@ namespace
 static cv::Mat tryLoadImage(const std::string &basePath,
                             const std::vector<std::string> &exts = {".png", ".jpeg", ".jpg"})
 {
+    std::error_code ec;
     for (const auto &e : exts)
     {
-        cv::Mat m = cv::imread(basePath + e, cv::IMREAD_COLOR);
+        const std::string fullPath = basePath + e;
+        if (!std::filesystem::is_regular_file(fullPath, ec))
+            continue;
+        cv::Mat m = cv::imread(fullPath, cv::IMREAD_COLOR);
         if (!m.empty())
             return m;
     }
@@ -181,12 +186,14 @@ void MenuUI::setScreen(GameScreen s)
     screen_ = s;
     for (int i = 0; i < 2; ++i)
     {
-        playHover_[i] = infoHover_[i] = backHover_[i] = glowHover_[i] = 0.f;
+        playHover_[i] = infoHover_[i] = backHover_[i] = satHover_[i] = glowHover_[i] = 0.f;
+        satLatch_[i] = false;
         glowLatch_[i] = false;
     }
     btnHover_[0] = btnHover_[1] = btnHover_[2] = 0.f;
     menuButtonHovered_[0] = menuButtonHovered_[1] = menuButtonHovered_[2] = false;
     backButtonHovered_ = false;
+    satButtonHovered_ = false;
     if (s == GameScreen::CharacterSelect)
     {
         resetSelection();
@@ -413,7 +420,14 @@ void MenuUI::buildTitleLayout_(const cv::Size &size)
 
     btnPlayRect_ = cv::Rect(leftX, btnY, btnW, btnH);
     btnInfoRect_ = cv::Rect(rightX, btnY, btnW, btnH);
-    btnBackRect_ = cv::Rect(w / 2 - btnW / 2, btnY, btnW, btnH);
+
+    // Rodape da tela de Info: "Voltar" (esquerda) e "Saturacao extra" (direita)
+    const int infoGap = std::clamp(w / 32, 20, 48);
+    const int satW = std::clamp((w * 30) / 100, 260, 420);
+    const int infoRowW = btnW + infoGap + satW;
+    const int infoRowX = (w - infoRowW) / 2;
+    btnBackRect_ = cv::Rect(infoRowX, btnY, btnW, btnH);
+    btnSatRect_ = cv::Rect(infoRowX + btnW + infoGap, btnY, satW, btnH);
 
     // Botao de brilhos: centralizado, acima de "Jogar"/"info"
     int glowW = btnW * 2 + gap;
@@ -744,6 +758,7 @@ void MenuUI::update(const cv::Size &frameSize, const Tracked &p1, const Tracked 
         }
 
         backButtonHovered_ = false;
+        satButtonHovered_ = false;
         processWandOnTitle_(0, p1, dt);
         if (screen_ == GameScreen::Title)
             processWandOnTitle_(1, p2, dt);
@@ -752,25 +767,29 @@ void MenuUI::update(const cv::Size &frameSize, const Tracked &p1, const Tracked 
     {
         menuButtonHovered_[0] = menuButtonHovered_[1] = menuButtonHovered_[2] = false;
         backButtonHovered_ = false;
+        satButtonHovered_ = false;
         processWandOnSelect_(0, p1, dt);
         processWandOnSelect_(1, p2, dt);
     }
     else if (screen_ == GameScreen::Info || screen_ == GameScreen::DuelReady)
     {
+        const bool onInfo = (screen_ == GameScreen::Info);
         bool backOver = btnBackRect_.contains(mousePos_);
+        bool satOver = onInfo && btnSatRect_.contains(mousePos_);
         for (int idx = 0; idx < 2; ++idx)
         {
             const Tracked &trk = (idx == 0) ? p1 : p2;
             if (!trk.valid)
             {
                 backHover_[idx] = std::max(0.f, backHover_[idx] - float(dt) * 1.5f);
+                satHover_[idx] = std::max(0.f, satHover_[idx] - float(dt) * 1.5f);
+                satLatch_[idx] = false;
                 continue;
             }
             cv::Point pt(cvRound(trk.pos.x), cvRound(trk.pos.y));
             if (btnBackRect_.contains(pt))
-                backOver = true;
-            if (btnBackRect_.contains(pt))
             {
+                backOver = true;
                 backHover_[idx] = std::min(1.f, backHover_[idx] + float(dt) * 1.6f);
                 if (backHover_[idx] >= 1.f)
                 {
@@ -782,10 +801,34 @@ void MenuUI::update(const cv::Size &frameSize, const Tracked &p1, const Tracked 
             {
                 backHover_[idx] = std::max(0.f, backHover_[idx] - float(dt) * 1.2f);
             }
+
+            if (onInfo && btnSatRect_.contains(pt))
+            {
+                satOver = true;
+                if (!satLatch_[idx])
+                {
+                    satHover_[idx] = std::min(1.f, satHover_[idx] + float(dt) * 1.6f);
+                    if (satHover_[idx] >= 1.f)
+                    {
+                        extraSatEnabled_ = !extraSatEnabled_;
+                        satLatch_[idx] = true;
+                        satHover_[idx] = 0.f;
+                        soundEffects_.playOneShot("assets/sounds/Click.ogg");
+                    }
+                }
+            }
+            else
+            {
+                satLatch_[idx] = false;
+                satHover_[idx] = std::max(0.f, satHover_[idx] - float(dt) * 1.2f);
+            }
         }
         if (backOver && !backButtonHovered_)
             soundEffects_.playOneShot("assets/sounds/select_008.ogg");
         backButtonHovered_ = backOver;
+        if (satOver && !satButtonHovered_)
+            soundEffects_.playOneShot("assets/sounds/select_008.ogg");
+        satButtonHovered_ = satOver;
         menuButtonHovered_[0] = menuButtonHovered_[1] = menuButtonHovered_[2] = false;
     }
 }
@@ -824,6 +867,11 @@ void MenuUI::onMouseClick(int x, int y, const cv::Size &frameSize)
         {
             soundEffects_.playOneShot("assets/sounds/Click.ogg");
             setScreen(GameScreen::Title);
+        }
+        else if (btnSatRect_.contains(pt))
+        {
+            soundEffects_.playOneShot("assets/sounds/Click.ogg");
+            extraSatEnabled_ = !extraSatEnabled_;
         }
     }
     else if (screen_ == GameScreen::CharacterSelect)
@@ -1495,13 +1543,29 @@ void MenuUI::drawInfoScreen_(cv::Mat &frame) const
     // --- botao voltar ---
     const float bProg = std::clamp(std::max(backHover_[0], backHover_[1]), 0.f, 1.f);
     if (glowEnabled_)
-        addRectGlow(frame, btnBackRect_, bProg, titleTime_);
-    ui::panel(frame, btnBackRect_, bProg > 0.05f ? cv::Scalar(255, 210, 235) : lavender, 0.9);
+        addRectGlow(frame, btnBackRect_, std::max(bProg, backButtonHovered_ ? 0.5f : 0.f), titleTime_);
+    ui::panel(frame, btnBackRect_, (bProg > 0.05f || backButtonHovered_) ? cv::Scalar(255, 210, 235) : lavender, 0.9);
     if (bProg > 0.01f)
         cv::rectangle(frame, cv::Rect(btnBackRect_.x + 6, btnBackRect_.br().y - 9,
                                       cvRound((btnBackRect_.width - 12) * bProg), 4),
                       cv::Scalar(80, 255, 140), cv::FILLED);
     putCenteredText(frame, "Voltar", btnBackRect_, FD, 0.85 * k, white, 2);
+
+    // --- botao saturacao adicional ---
+    const float sProg = std::clamp(std::max(satHover_[0], satHover_[1]), 0.f, 1.f);
+    const bool satOn = extraSatEnabled_;
+    const cv::Scalar satAccent = satOn ? cv::Scalar(100, 235, 160) : lavender;
+    const cv::Scalar satBorder = (sProg > 0.05f || satButtonHovered_) ? cv::Scalar(255, 235, 170) : satAccent;
+    if (glowEnabled_)
+        addRectGlow(frame, btnSatRect_, std::max(sProg, satButtonHovered_ ? 0.5f : 0.f), titleTime_);
+    ui::panel(frame, btnSatRect_, satBorder, 0.9);
+    if (sProg > 0.01f)
+        cv::rectangle(frame, cv::Rect(btnSatRect_.x + 6, btnSatRect_.br().y - 9,
+                                      cvRound((btnSatRect_.width - 12) * sProg), 4),
+                      cv::Scalar(80, 255, 140), cv::FILLED);
+    const std::string satLabel = satOn ? "Saturacao extra: LIGADA" : "Saturacao extra: DESLIGADA";
+    const double satScale = ui::fitScale(satLabel, FD, 0.68 * k, 2, btnSatRect_.width - 24);
+    putCenteredText(frame, satLabel, btnSatRect_, FD, satScale, satOn ? cv::Scalar(160, 255, 200) : white, 2);
 }
 
 // ---------------------------------------------------------------------------

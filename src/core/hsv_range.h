@@ -3,9 +3,9 @@
 
 struct HsvRange
 {
-    int hLo = 100, hHi = 130;
-    int sLo = 120, sHi = 255;
-    int vLo = 100, vHi = 255;
+    int hLo = 95, hHi = 135;
+    int sLo = 80, sHi = 255;
+    int vLo = 50, vHi = 255;
 };
 
 bool saveRange(const std::string &path, const HsvRange &r);

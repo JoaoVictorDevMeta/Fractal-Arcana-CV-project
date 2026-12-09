@@ -18,7 +18,7 @@ bool App::init()
     }
 
     // cores das varinhas: P1 calibrada em config/, P2 verde por padrao
-    game_.detector[1].range = HsvRange{40, 85, 100, 255, 100, 255};
+    game_.detector[1].range = HsvRange{40, 85, 80, 255, 50, 255};
     if (!loadRange("config/vision_p1.yaml", game_.detector[0].range))
         loadRange("config/vision.yaml", game_.detector[0].range);
     loadRange("config/vision_p2.yaml", game_.detector[1].range);
@@ -32,6 +32,7 @@ bool App::init()
     cv::namedWindow(kWindow, cv::WINDOW_NORMAL);
     cv::resizeWindow(kWindow, 960, 600);
     cv::setMouseCallback(kWindow, &App::onMouse_, this);
+    cam_.setExtraSaturation(menu_.extraSaturationEnabled());
     syncMenuMusic_();
     return true;
 }
@@ -58,6 +59,7 @@ void App::onMouse_(int event, int x, int y, int, void *self)
     else if (event == cv::EVENT_LBUTTONDOWN)
     {
         app->menu_.onMouseClick(x, y, app->frameSize_);
+        app->cam_.setExtraSaturation(app->menu_.extraSaturationEnabled());
         app->syncMenuMusic_();
     }
 }
@@ -85,6 +87,7 @@ bool App::step_()
         if (!paused_)
             menu_.update(frame_.size(), game_.player(0).trk, game_.player(1).trk, dt);
     }
+    cam_.setExtraSaturation(menu_.extraSaturationEnabled());
     syncMenuMusic_();
 
     present_();

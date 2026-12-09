@@ -65,6 +65,8 @@ public:
 
     bool glowEnabled() const { return glowEnabled_; }
     void setGlowEnabled(bool on) { glowEnabled_ = on; }
+    bool extraSaturationEnabled() const { return extraSatEnabled_; }
+    void setExtraSaturationEnabled(bool on) { extraSatEnabled_ = on; }
 
 private:
     void ensureBackground_(const cv::Size &size);
@@ -121,11 +123,15 @@ private:
     cv::Rect btnPlayRect_;
     cv::Rect btnInfoRect_;
     cv::Rect btnBackRect_;
+    cv::Rect btnSatRect_;
     cv::Rect btnGlowRect_;
 
     float playHover_[2] = {0.f, 0.f};
     float infoHover_[2] = {0.f, 0.f};
     float backHover_[2] = {0.f, 0.f};
+    float satHover_[2] = {0.f, 0.f};
+    bool satLatch_[2] = {false, false};
+    bool extraSatEnabled_ = false;
     float glowHover_[2] = {0.f, 0.f};
     bool glowLatch_[2] = {false, false};
     bool glowEnabled_ = true;
@@ -147,6 +153,7 @@ private:
     float btnHover_[3] = {0.f, 0.f, 0.f};
     bool menuButtonHovered_[3] = {false, false, false};
     bool backButtonHovered_ = false;
+    bool satButtonHovered_ = false;
     cv::Point mousePos_{-1, -1};
     cv::Rect2f btnInner_{0.08f, 0.15f, 0.84f, 0.70f};
     bool btnLoaded_ = false;
