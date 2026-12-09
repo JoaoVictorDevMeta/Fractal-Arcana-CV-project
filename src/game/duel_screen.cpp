@@ -53,17 +53,17 @@ void DuelScreen::begin(const MenuUI &menu, Match &match, Assets &assets)
     match.reset(); // mantem os especiais definidos acima
 }
 
-void DuelScreen::onGesture(int p, const ShapeResult &result, Match &match)
+bool DuelScreen::onGesture(int p, const ShapeResult &result, Match &match)
 {
     const Shape s = result.shape;
     if (s == Shape::Nenhum)
     {
         if (result.resultText.empty()) // nada foi desenhado
-            return;
+            return false;
         statusOk_[p] = false;
         status_[p] = "Forma nao reconhecida";
         statusAge_[p] = 0.f;
-        return;
+        return false;
     }
 
     statusOk_[p] = match.cast(p, s);
@@ -76,6 +76,7 @@ void DuelScreen::onGesture(int p, const ShapeResult &result, Match &match)
     else
         status_[p] = "Aguarde a recarga";
     statusAge_[p] = 0.f;
+    return statusOk_[p];
 }
 
 void DuelScreen::tick(double dt)

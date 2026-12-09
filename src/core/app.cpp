@@ -108,7 +108,9 @@ void App::handleStrokes_()
         if (menu_.screen() == GameScreen::DuelReady)
         {
             std::vector<cv::Point2f> stroke = pen.getStroke();
-            duel_.onGesture(p, classifier_.classify(stroke), match_);
+            const ShapeResult result = classifier_.classify(stroke);
+            if (duel_.onGesture(p, result, match_) && result.shape == Shape::Raio)
+                playLightningSound_();
         }
         pen.resetStroke();
         pen.canvas.setTo(cv::Scalar::all(0));
@@ -194,9 +196,17 @@ bool App::handleKey_(int key)
         // teclado simula o classificador para testes sem varinha:
         // P1: 1=Linha 2=Raio 3=Circulo 4=Triangulo 5=Estrela | P2: 6..9 e 0=Estrela
         if (key >= '1' && key <= '5')
-            match_.cast(0, static_cast<Shape>(key - '1'));
+        {
+            const Shape shape = static_cast<Shape>(key - '1');
+            if (match_.cast(0, shape) && shape == Shape::Raio)
+                playLightningSound_();
+        }
         else if (key >= '6' && key <= '9')
-            match_.cast(1, static_cast<Shape>(key - '6'));
+        {
+            const Shape shape = static_cast<Shape>(key - '6');
+            if (match_.cast(1, shape) && shape == Shape::Raio)
+                playLightningSound_();
+        }
         else if (key == '0')
             match_.cast(1, Shape::Estrela);
         break;
@@ -264,4 +274,10 @@ void App::syncMenuMusic_()
         menuMusic_.playLoop(opt_.titleMusicFile);
     else
         menuMusic_.stop();
+}
+
+void App::playLightningSound_()
+{
+    const int variant = std::uniform_int_distribution<int>(1, 3)(soundRng_);
+    spellSounds_.playOneShot("assets/sounds/Ray" + std::to_string(variant) + ".ogg");
 }

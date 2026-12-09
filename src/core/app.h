@@ -11,6 +11,7 @@
 #include "vision/camera.h"
 #include "vision/split_screen.h"
 #include <opencv2/core.hpp>
+#include <random>
 #include <string>
 
 struct AppOptions
@@ -40,6 +41,7 @@ private:
     void finishMatch_();                      // saindo do duelo: salva o combate que ainda nao foi salvo
     void savePending_(const std::string &id); // grava o combate com o registro escolhido
     void syncMenuMusic_();                    // toca em loop na tela inicial e para ao sair dela
+    void playLightningSound_();
     ScoreRecord currentRecord_() const;       // resultado atual da partida
     static void onMouse_(int event, int x, int y, int flags, void *self);
 
@@ -58,6 +60,8 @@ private:
     ScoreRecord pending_;     // combate terminado esperando o registro
     bool hasPending_ = false;
     AudioPlayer menuMusic_;   // melodia em loop da tela inicial
+    AudioPlayer spellSounds_;
+    std::mt19937 soundRng_{std::random_device{}()};
     bool titleMusicActive_ = false;
     FrameTimer timer_;
 

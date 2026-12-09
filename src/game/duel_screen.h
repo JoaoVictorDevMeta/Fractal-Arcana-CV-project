@@ -19,7 +19,7 @@ public:
     void begin(const MenuUI &menu, Match &match, Assets &assets);
 
     // Gesto terminado por um jogador: tenta lancar o feitico e guarda a mensagem da camera.
-    void onGesture(int p, const ShapeResult &result, Match &match);
+    bool onGesture(int p, const ShapeResult &result, Match &match);
 
     void tick(double dt); // envelhece as mensagens dos gestos
 
