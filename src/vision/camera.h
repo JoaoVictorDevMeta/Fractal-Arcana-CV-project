@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <string>
 #include <opencv2/videoio.hpp>
 #include <opencv2/core.hpp>
 
@@ -20,13 +21,15 @@ public:
 
 private:
     void probeHardwareSaturation_(int index);
+    bool setHardwareSaturation_(int value);
     void applyExtraSaturation_();
 
     cv::VideoCapture cap_;
+    std::string devPath_;
     bool hasHwSat_ = false;
     bool extraSatEnabled_ = false;
-    double origSat_ = 0.0;
-    double boostedSat_ = 0.0;
+    int origSat_ = 0;
+    int boostedSat_ = 0;
     float satGain_ = 1.0f;
     std::array<uchar, 256> satLut_{};
     cv::Mat hsvBuf_;

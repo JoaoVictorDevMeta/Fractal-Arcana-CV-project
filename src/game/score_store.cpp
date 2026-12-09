@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 
@@ -101,6 +102,14 @@ bool ScoreStore::append(const ScoreRecord &recIn)
     if (rec.when.empty())
         rec.when = nowString();
     records_.push_back(rec);
+
+    // garante que a pasta (ex.: config/) exista ao rodar de build/ ou build/Release/
+    const std::filesystem::path parent = std::filesystem::path(path_).parent_path();
+    if (!parent.empty())
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(parent, ec);
+    }
 
     // arquivo novo ganha um cabecalho explicando o formato
     const bool exists = bool(std::ifstream(path_));

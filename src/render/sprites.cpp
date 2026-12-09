@@ -2,7 +2,11 @@
 #include "game/spells.h"
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+#if defined(__has_include)
+#if __has_include(<opencv2/geometry/2d.hpp>)
 #include <opencv2/geometry/2d.hpp>
+#endif
+#endif
 #include <algorithm>
 #include <cstdio>
 

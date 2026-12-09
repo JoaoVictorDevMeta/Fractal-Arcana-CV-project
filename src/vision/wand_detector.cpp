@@ -1,5 +1,9 @@
 #include "vision/wand_detector.h"
+#if defined(__has_include)
+#if __has_include(<opencv2/geometry.hpp>)
 #include <opencv2/geometry.hpp>
+#endif
+#endif
 #include <vector>
 
 Detection WandDetector::detect(cv::Mat& bgr, cv::Mat* maskOut) {

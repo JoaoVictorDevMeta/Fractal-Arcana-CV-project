@@ -3,18 +3,27 @@
 #include <algorithm>
 #include <string>
 
-#ifdef __linux__
+#if defined(__linux__) && defined(__has_include)
+#if __has_include(<linux/videodev2.h>)
+#define CAMERA_HAS_V4L2_IOCTL 1
 #include <fcntl.h>
 #include <linux/videodev2.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
 #endif
+#endif
 
 namespace {
 
-bool canReadFrame(cv::VideoCapture& cap) {
+bool canReadFrame(cv::VideoCapture& cap, int attempts = 3) {
+    if (!cap.isOpened())
+        return false;
     cv::Mat frame;
-    return cap.isOpened() && cap.read(frame) && !frame.empty();
+    for (int i = 0; i < attempts; ++i) {
+        if (cap.read(frame) && !frame.empty())
+            return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -35,29 +44,50 @@ void Camera::setSaturationGain(float gain) {
 
 void Camera::probeHardwareSaturation_(int index) {
     hasHwSat_ = false;
-#ifdef __linux__
+    devPath_.clear();
+#ifdef CAMERA_HAS_V4L2_IOCTL
     const std::string dev = "/dev/video" + std::to_string(index);
     const int fd = ::open(dev.c_str(), O_RDWR | O_NONBLOCK);
     if (fd >= 0) {
         v4l2_queryctrl qctrl{};
         qctrl.id = V4L2_CID_SATURATION;
+        v4l2_control ctrl{};
+        ctrl.id = V4L2_CID_SATURATION;
         if (::ioctl(fd, VIDIOC_QUERYCTRL, &qctrl) == 0 &&
             !(qctrl.flags & V4L2_CTRL_FLAG_DISABLED) &&
-            qctrl.maximum > qctrl.minimum) {
-            const double cur = cap_.get(cv::CAP_PROP_SATURATION);
-            if (cur >= qctrl.minimum && cur <= qctrl.maximum) {
-                origSat_ = cur;
-                boostedSat_ = std::clamp(
-                    qctrl.default_value + cvRound(0.75 * (qctrl.maximum - qctrl.default_value)),
-                    static_cast<int>(qctrl.minimum),
-                    static_cast<int>(qctrl.maximum));
-                hasHwSat_ = true;
-            }
+            qctrl.maximum > qctrl.minimum &&
+            ::ioctl(fd, VIDIOC_G_CTRL, &ctrl) == 0) {
+            devPath_ = dev;
+            origSat_ = ctrl.value;
+            boostedSat_ = std::clamp(
+                qctrl.default_value + cvRound(0.75 * (qctrl.maximum - qctrl.default_value)),
+                static_cast<int>(qctrl.minimum),
+                static_cast<int>(qctrl.maximum));
+            hasHwSat_ = true;
         }
         ::close(fd);
     }
 #else
     (void)index;
+#endif
+}
+
+bool Camera::setHardwareSaturation_(int value) {
+#ifdef CAMERA_HAS_V4L2_IOCTL
+    if (!hasHwSat_ || devPath_.empty())
+        return false;
+    const int fd = ::open(devPath_.c_str(), O_RDWR | O_NONBLOCK);
+    if (fd < 0)
+        return false;
+    v4l2_control ctrl{};
+    ctrl.id = V4L2_CID_SATURATION;
+    ctrl.value = value;
+    const bool ok = (::ioctl(fd, VIDIOC_S_CTRL, &ctrl) == 0);
+    ::close(fd);
+    return ok;
+#else
+    (void)value;
+    return false;
 #endif
 }
 
@@ -67,13 +97,10 @@ void Camera::applyExtraSaturation_() {
         return;
     }
     if (extraSatEnabled_) {
-        bool hwBoosted = false;
-        if (hasHwSat_)
-            hwBoosted = cap_.set(cv::CAP_PROP_SATURATION, boostedSat_);
+        const bool hwBoosted = setHardwareSaturation_(boostedSat_);
         setSaturationGain(hwBoosted ? 1.25f : 1.50f);
     } else {
-        if (hasHwSat_)
-            cap_.set(cv::CAP_PROP_SATURATION, origSat_);
+        setHardwareSaturation_(origSat_);
         setSaturationGain(1.0f);
     }
 }
@@ -158,9 +185,10 @@ bool Camera::read(cv::Mat& out) {
 }
 
 void Camera::close() {
-    if (hasHwSat_ && extraSatEnabled_ && cap_.isOpened()) {
-        cap_.set(cv::CAP_PROP_SATURATION, origSat_);
+    if (hasHwSat_ && extraSatEnabled_) {
+        setHardwareSaturation_(origSat_);
     }
     hasHwSat_ = false;
+    devPath_.clear();
     cap_.release();
 }
