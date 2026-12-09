@@ -278,6 +278,12 @@ void App::syncMenuMusic_()
 
 void App::playAttackSound_(Shape shape)
 {
+    if (shape == Shape::Triangulo)
+    {
+        spellSounds_.playOneShot("assets/sounds/triangleSpell.mp3");
+        return;
+    }
+
     std::string sound;
     switch (shape)
     {
